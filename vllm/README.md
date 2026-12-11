@@ -83,7 +83,7 @@ Per rank hardware properties, gathered once at startup via `collective_rpc` and 
 
 Post profiling KV cache capacity and attention group structure, gathered once at startup and cached for the server's lifetime. Requires an engine (`503` on the CPU only render server). `groups` is a discriminated union keyed on `kind`, correctly representing hybrid models with multiple attention/mamba groups.
 
-Against a vLLM build without `EngineClient.get_kv_cache_group_metadata()` ([vllm-project/vllm#48121](https://github.com/vllm-project/vllm/pull/48121)), this plugin falls back to capacity only fields read directly off `vllm_config.cache_config` and returns an empty `groups`.
+Against a vLLM build without `EngineClient.get_kv_cache_group_metadata()` ([vllm-project/vllm#48121](https://github.com/vllm-project/vllm/pull/48121)), this plugin falls back to capacity only fields read directly off `vllm_config.cache_config` and returns an empty `groups`. vLLM builds that have it report `group_idx`, `kind`, `block_size` and `sliding_window` for each group; the other group fields are `null`.
 
 `kv_cache_size_tokens` and `max_concurrency` are the group aware capacity vLLM itself logs at startup (`cache_config.kv_cache_size_tokens` / `kv_cache_max_concurrency`). If they are unset they are derived from `num_gpu_blocks * block_size`, which is exact only for models with a single KV cache group; a missing field is reported as drift and takes the same fallback.
 

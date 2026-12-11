@@ -24,12 +24,14 @@ With data parallel engines behind one API server, `kv_cache_size_tokens` and
 
 `groups` is sourced separately from `engine_client.get_kv_cache_group_metadata()`
 once at startup and cached for the server's lifetime (immutable once
-profiling has run). That method is not yet part of a released `EngineClient`,
-it is proposed upstream in vllm-project/vllm#48121 which this plugin's
-group schema (`kind` values are the `KVCacheSpecKind` strings that PR
-serializes groups under) and response shape are ported from. Feature
-detected via `hasattr` so this package still installs against a vLLM build
-that predates that method which means `groups` are empty for this.
+profiling has run). That method was added to `EngineClient` by
+vllm-project/vllm#48121 and is not yet in a released vLLM. Its group `kind`
+values are the `KVCacheSpecKind` strings this plugin's group schema is keyed
+on. `EngineClient` returns each group as a `KVCacheGroupMetadata` dataclass
+(`EngineCore`, in process, returns the same fields as a dict), so both are
+accepted. Feature detected via `hasattr` so this package still installs
+against a vLLM build that predates that method which means `groups` are
+empty for this.
 
 vLLM's group dicts are not a stable contract. A failing call, a group of a
 `kind` unknown here or a group missing fields degrades (empty `groups`,
@@ -39,6 +41,7 @@ vLLM's group dicts are not a stable contract. A failing call, a group of a
 engine (there is nothing to introspect on the CPU only render server).
 """
 
+import dataclasses
 import inspect
 from argparse import Namespace
 from collections.abc import Mapping
@@ -94,22 +97,39 @@ _KIND_TO_MODEL: dict[str, type] = {
 }
 
 
+def _group_fields(group: object) -> Mapping | None:
+    """The fields of one vLLM group, or `None` when `group` has no fields to read.
+
+    `EngineClient.get_kv_cache_group_metadata()` returns `KVCacheGroupMetadata`
+    dataclass instances, the ones the frontend decoded from the engine's ready
+    response. A dict is what `EngineCore` returns in process.
+    """
+    if isinstance(group, Mapping):
+        return group
+    if dataclasses.is_dataclass(group) and not isinstance(group, type):
+        return dataclasses.asdict(group)
+    return None
+
+
 def _build_group_spec(group: object) -> KVCacheGroupSpec | None:
-    """Build the spec for one vLLM group dict, or `None` when it is unusable.
+    """Build the spec for one vLLM group, or `None` when it is unusable.
 
     A `kind` with no schema here (vLLM added a new `KVCacheSpecKind`) becomes
     an `UnknownGroupSpec` carrying the original string in `vllm_kind`.
     """
-    if not isinstance(group, Mapping):
-        report_drift(f"KV cache group metadata entry is a {type(group).__name__}, not a dict")
+    values = _group_fields(group)
+    if values is None:
+        report_drift(
+            f"KV cache group metadata entry is a {type(group).__name__}, not a dict or dataclass"
+        )
         return None
-    kind = group.get("kind")
+    kind = values.get("kind")
     model_cls = _KIND_TO_MODEL.get(kind) if isinstance(kind, str) else None
     if model_cls is None:
         report_drift(f"KV cache group kind {kind!r} is not known")
-        fields = {**group, "kind": "unknown", "vllm_kind": _str_or_none(kind)}
+        fields = {**values, "kind": "unknown", "vllm_kind": _str_or_none(kind)}
         return build_tolerant(UnknownGroupSpec, **fields)
-    return build_tolerant(model_cls, **group)
+    return build_tolerant(model_cls, **values)
 
 
 def _str_or_none(value: object) -> str | None:

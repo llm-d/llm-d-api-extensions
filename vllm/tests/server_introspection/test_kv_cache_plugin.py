@@ -8,6 +8,7 @@ exposes `get_kv_cache_group_metadata` so both the "new method present" and
 
 import asyncio
 from argparse import Namespace
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -28,6 +29,7 @@ from llm_d_api_extensions_vllm.server_introspection.schemas import (
     FullAttentionGroupSpec,
     KVCacheResponse,
     MambaGroupSpec,
+    SlidingWindowGroupSpec,
     UnknownGroupSpec,
 )
 
@@ -388,6 +390,16 @@ class _RaisingEngineClient:
         raise RuntimeError("engine RPC failed")
 
 
+@dataclass(slots=True)
+class _KVCacheGroupMetadata:
+    """Same shape as vLLM's `KVCacheGroupMetadata`, which `EngineClient` returns."""
+
+    group_idx: int
+    kind: str
+    block_size: int
+    sliding_window: int | None = None
+
+
 class _SyncEngineClient:
     def get_kv_cache_group_metadata(self):
         return [_full_attention_dict()]
@@ -402,6 +414,42 @@ class TestVllmDrift:
         assert result.block_size == 16
         assert result.num_kv_heads is None
         assert result.layer_names is None
+
+    def test_group_metadata_dataclass_keeps_its_fields(self):
+        group = _KVCacheGroupMetadata(
+            group_idx=1, kind="sliding_window", block_size=16, sliding_window=1024
+        )
+        result = _build_group_spec(group)
+        assert type(result) is SlidingWindowGroupSpec
+        assert result.group_idx == 1
+        assert result.block_size == 16
+        assert result.sliding_window == 1024
+        assert drift_events() == []
+
+    def test_group_metadata_dataclass_of_unknown_kind_becomes_unknown(self):
+        result = _build_group_spec(_KVCacheGroupMetadata(0, "made_up_kind", 16))
+        assert type(result) is UnknownGroupSpec
+        assert result.vllm_kind == "made_up_kind"
+        assert result.block_size == 16
+
+    def test_endpoint_serves_groups_engine_client_returns_as_dataclasses(self):
+        groups = [
+            _KVCacheGroupMetadata(group_idx=0, kind="full_attention", block_size=16),
+            _KVCacheGroupMetadata(
+                group_idx=1, kind="sliding_window", block_size=16, sliding_window=1024
+            ),
+        ]
+        app = _make_test_app(_FakeEngineClient(groups))
+        with TestClient(app) as client:
+            resp = client.get("/plugins/llm-d-server-introspection/kv-cache")
+        assert resp.status_code == 200
+        data = resp.json()["groups"]
+        assert [(g["group_idx"], g["kind"], g["block_size"]) for g in data] == [
+            (0, "full_attention", 16),
+            (1, "sliding_window", 16),
+        ]
+        assert data[1]["sliding_window"] == 1024
+        assert drift_events() == []
 
     def test_retyped_group_field_is_null(self):
         result = _build_group_spec(_full_attention_dict(head_size="big"))
@@ -418,6 +466,12 @@ class TestVllmDrift:
     def test_non_dict_group_is_skipped(self):
         resp = _build_response(_kv_cache_data(groups=["nonsense", _full_attention_dict()]))
         assert len(resp.groups) == 1
+        assert drift_events() == ["KV cache group metadata entry is a str, not a dict or dataclass"]
+
+    def test_dataclass_type_group_is_skipped(self):
+        # The class itself, not an instance, has no field values to read.
+        resp = _build_response(_kv_cache_data(groups=[_KVCacheGroupMetadata]))
+        assert resp.groups == []
 
     def test_metadata_call_failure_degrades_to_capacity_only(self):
         app = _make_test_app(_RaisingEngineClient(), _make_vllm_config(num_gpu_blocks=2048))

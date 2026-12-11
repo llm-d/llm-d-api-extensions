@@ -35,7 +35,9 @@ from llm_d_api_extensions_vllm.server_introspection.devices_plugin import Server
 from llm_d_api_extensions_vllm.server_introspection.kv_cache_plugin import (
     _KIND_TO_MODEL,
     ServerKVCachePlugin,
+    _build_response,
     _capacity_from_vllm_config,
+    _fetch_groups,
 )
 
 _PLUGINS = (ServerConfigPlugin, ServerDevicesPlugin, ServerKVCachePlugin)
@@ -153,6 +155,40 @@ def test_kv_cache_group_kinds_all_have_a_schema():
         f"vLLM has KV cache spec kinds with no group schema: {sorted(missing)}. "
         "They are served as UnknownGroupSpec until one is added."
     )
+
+
+def test_kv_cache_plugin_reads_engine_client_group_metadata():
+    # `EngineClient.get_kv_cache_group_metadata()` hands back the groups the
+    # frontend decoded from the engine's ready response, as vLLM's own type.
+    try:
+        from vllm.v1.engine import KVCacheGroupMetadata
+    except ImportError:
+        pytest.skip("this vLLM predates EngineClient.get_kv_cache_group_metadata()")
+    import msgspec
+
+    sent = [
+        KVCacheGroupMetadata(group_idx=0, kind="full_attention", block_size=16),
+        KVCacheGroupMetadata(group_idx=1, kind="sliding_window", block_size=16, sliding_window=8),
+    ]
+    received = msgspec.msgpack.decode(msgspec.msgpack.encode(sent), type=list[KVCacheGroupMetadata])
+
+    class _EngineClient:
+        def get_kv_cache_group_metadata(self):
+            return received
+
+    groups = asyncio.run(_fetch_groups(_EngineClient()))
+    response = _build_response({"groups": groups})
+
+    _assert_no_drift()
+    assert [(g.group_idx, g.kind, g.block_size) for g in response.groups] == [
+        (0, "full_attention", 16),
+        (1, "sliding_window", 16),
+    ]
+    assert response.groups[1].sliding_window == 8
+
+    schema_fields = set().union(*(spec.model_fields for spec in _KIND_TO_MODEL.values()))
+    unserved = {field.name for field in dataclasses.fields(KVCacheGroupMetadata)} - schema_fields
+    assert not unserved, f"KVCacheGroupMetadata fields no group schema serves: {sorted(unserved)}"
 
 
 def test_worker_extension_reads_only_what_platform_has(monkeypatch):

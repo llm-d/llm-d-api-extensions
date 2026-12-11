@@ -157,13 +157,20 @@ def test_server_kv_cache_endpoint_returns_200_with_valid_schema():
         "num_cpu_blocks",
         "groups",
     }
-    # `EngineClient.get_kv_cache_group_metadata` (vllm-project/vllm#48121)
-    # isn't in a released vLLM yet, so this real server exercises the
-    # capacity only fallback path which means capacity fields populated, no group
-    # structure.
     assert data["num_gpu_blocks"] > 0
     assert data["kv_cache_size_tokens"] > 0
-    assert data["groups"] == []
+
+    from vllm.engine.protocol import EngineClient
+
+    if hasattr(EngineClient, "get_kv_cache_group_metadata"):
+        # vLLM with vllm-project/vllm#48121: OPT has only full attention
+        # layers, so a single group.
+        assert [group["kind"] for group in data["groups"]] == ["full_attention"]
+        assert data["groups"][0]["block_size"] > 0
+    else:
+        # Older vLLM exercises the capacity only fallback path which means
+        # capacity fields populated, no group structure.
+        assert data["groups"] == []
 
 
 def test_server_kv_cache_not_attached_without_allowlist():
