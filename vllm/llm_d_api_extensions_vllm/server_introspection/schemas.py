@@ -29,6 +29,9 @@ class KVCacheInfo(BaseModel):
 
 class SchedulerInfo(BaseModel):
     max_num_seqs: int | None = None
+    # Cap on the waiting and running requests of all data parallel ranks that
+    # the API server routes to. `None` without a cap.
+    max_num_queued_reqs: int | None = None
     max_num_batched_tokens: int | None = None
     enable_chunked_prefill: bool | None = None
     policy: str | None = None
@@ -39,6 +42,7 @@ class ParallelismInfo(BaseModel):
     pipeline_parallel_size: int | None = None
     data_parallel_size: int | None = None
     data_parallel_rank: int | None = None
+    data_parallel_ranks_served: int | None = None
 
 
 class FeaturesInfo(BaseModel):

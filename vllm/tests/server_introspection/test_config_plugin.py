@@ -69,6 +69,7 @@ def _make_vllm_config(
     cache_dtype: str = "auto",
     enable_prefix_caching: bool = True,
     max_num_seqs: int = 128,
+    max_num_queued_reqs: int | None = None,
     max_num_batched_tokens: int = 2048,
     enable_chunked_prefill: bool = True,
     policy: str = "fcfs",
@@ -76,6 +77,8 @@ def _make_vllm_config(
     pipeline_parallel_size: int = 1,
     data_parallel_size: int = 1,
     data_parallel_rank: int = 0,
+    data_parallel_size_local: int = 1,
+    local_engines_only: bool = False,
     disable_hybrid_kv_cache_manager: bool = False,
     speculative_config=None,
     lora_config=None,
@@ -95,6 +98,7 @@ def _make_vllm_config(
 
     scheduler_cfg = SimpleNamespace()
     scheduler_cfg.max_num_seqs = max_num_seqs
+    scheduler_cfg.max_num_queued_reqs = max_num_queued_reqs
     scheduler_cfg.max_num_batched_tokens = max_num_batched_tokens
     scheduler_cfg.enable_chunked_prefill = enable_chunked_prefill
     scheduler_cfg.policy = policy
@@ -105,6 +109,8 @@ def _make_vllm_config(
     parallel_cfg.pipeline_parallel_size = pipeline_parallel_size
     parallel_cfg.data_parallel_size = data_parallel_size
     parallel_cfg.data_parallel_rank = data_parallel_rank
+    parallel_cfg.data_parallel_size_local = data_parallel_size_local
+    parallel_cfg.local_engines_only = local_engines_only
 
     vllm_config = SimpleNamespace()
     vllm_config.model_config = model_cfg
@@ -240,6 +246,13 @@ class TestBuildResponseSchedulerSection:
         resp = _build_response(cfg, ["m"])
         assert resp.scheduler.max_num_seqs == 256
 
+    @pytest.mark.parametrize("limit", [None, 0, 512])
+    def test_max_num_queued_reqs(self, limit):
+        cfg = _make_vllm_config(max_num_queued_reqs=limit)
+        resp = _build_response(cfg, ["m"])
+        assert resp.scheduler.max_num_queued_reqs == limit
+        assert drift_events() == []
+
     def test_max_num_batched_tokens(self):
         cfg = _make_vllm_config(max_num_batched_tokens=4096)
         resp = _build_response(cfg, ["m"])
@@ -286,6 +299,24 @@ class TestBuildResponseParallelismSection:
         resp = _build_response(cfg, ["m"])
         assert resp.parallelism.data_parallel_size == 4
         assert resp.parallelism.data_parallel_rank == 3
+
+    @pytest.mark.parametrize(
+        ("local_engines_only", "size_local", "served"),
+        [
+            pytest.param(False, 4, 8, id="internal load balancing"),
+            pytest.param(True, 4, 4, id="hybrid load balancing"),
+            pytest.param(True, 1, 1, id="external load balancing"),
+        ],
+    )
+    def test_data_parallel_ranks_served(self, local_engines_only, size_local, served):
+        cfg = _make_vllm_config(
+            data_parallel_size=8,
+            data_parallel_size_local=size_local,
+            local_engines_only=local_engines_only,
+        )
+        resp = _build_response(cfg, ["m"])
+        assert resp.parallelism.data_parallel_ranks_served == served
+        assert drift_events() == []
 
 
 class TestBuildResponseFeaturesSection:
