@@ -42,6 +42,7 @@ class ParallelismInfo(BaseModel):
     pipeline_parallel_size: int | None = None
     data_parallel_size: int | None = None
     data_parallel_rank: int | None = None
+    data_parallel_ranks_served: int | None = None
 
 
 class FeaturesInfo(BaseModel):

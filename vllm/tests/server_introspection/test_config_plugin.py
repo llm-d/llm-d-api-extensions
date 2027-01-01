@@ -77,6 +77,8 @@ def _make_vllm_config(
     pipeline_parallel_size: int = 1,
     data_parallel_size: int = 1,
     data_parallel_rank: int = 0,
+    data_parallel_size_local: int = 1,
+    local_engines_only: bool = False,
     disable_hybrid_kv_cache_manager: bool = False,
     speculative_config=None,
     lora_config=None,
@@ -107,6 +109,8 @@ def _make_vllm_config(
     parallel_cfg.pipeline_parallel_size = pipeline_parallel_size
     parallel_cfg.data_parallel_size = data_parallel_size
     parallel_cfg.data_parallel_rank = data_parallel_rank
+    parallel_cfg.data_parallel_size_local = data_parallel_size_local
+    parallel_cfg.local_engines_only = local_engines_only
 
     vllm_config = SimpleNamespace()
     vllm_config.model_config = model_cfg
@@ -295,6 +299,24 @@ class TestBuildResponseParallelismSection:
         resp = _build_response(cfg, ["m"])
         assert resp.parallelism.data_parallel_size == 4
         assert resp.parallelism.data_parallel_rank == 3
+
+    @pytest.mark.parametrize(
+        ("local_engines_only", "size_local", "served"),
+        [
+            pytest.param(False, 4, 8, id="internal load balancing"),
+            pytest.param(True, 4, 4, id="hybrid load balancing"),
+            pytest.param(True, 1, 1, id="external load balancing"),
+        ],
+    )
+    def test_data_parallel_ranks_served(self, local_engines_only, size_local, served):
+        cfg = _make_vllm_config(
+            data_parallel_size=8,
+            data_parallel_size_local=size_local,
+            local_engines_only=local_engines_only,
+        )
+        resp = _build_response(cfg, ["m"])
+        assert resp.parallelism.data_parallel_ranks_served == served
+        assert drift_events() == []
 
 
 class TestBuildResponseFeaturesSection:

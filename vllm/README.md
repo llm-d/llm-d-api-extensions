@@ -35,7 +35,8 @@ Operator supplied, config time values of how the server was launched. Nothing pr
     "tensor_parallel_size": 2,
     "pipeline_parallel_size": 1,
     "data_parallel_size": 1,
-    "data_parallel_rank": 0
+    "data_parallel_rank": 0,
+    "data_parallel_ranks_served": 1
   },
   "features": {
     "speculative_decoding": false,
@@ -58,6 +59,8 @@ Operator supplied, config time values of how the server was launched. Nothing pr
 
 > [!NOTE]
 > `max_num_seqs` applies to each data parallel rank. `max_num_queued_reqs` caps the waiting and running requests of all ranks that the API server routes to, and is `null` without a cap.
+>
+> `data_parallel_ranks_served` is the number of these ranks. It is `data_parallel_size`, unless hybrid or external load balancing limits a server to its own ranks. In a deployment of 8 ranks on 2 nodes with hybrid load balancing it is 4.
 
 > [!NOTE]
 > `kv_transfer` is `null` when no disaggregation/KV offloading connector is configured (`vllm_config.kv_transfer_config` is `None`). `nixl_side_channel_host`/`nixl_side_channel_port` are only populated when `kv_connector` is `"NixlConnector"`. They report the env derived *base* host/port (`VLLM_NIXL_SIDE_CHANNEL_HOST`/`VLLM_NIXL_SIDE_CHANNEL_PORT`). `NixlConnector` derives the actual per rank bound port as `base_port + rank_offset` inside the worker.

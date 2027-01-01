@@ -47,6 +47,7 @@ def _server_config_response() -> ServerConfigResponse:
             pipeline_parallel_size=1,
             data_parallel_size=1,
             data_parallel_rank=0,
+            data_parallel_ranks_served=1,
         ),
         features=FeaturesInfo(
             speculative_decoding=False,

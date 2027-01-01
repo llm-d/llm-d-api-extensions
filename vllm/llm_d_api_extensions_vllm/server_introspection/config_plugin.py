@@ -16,7 +16,7 @@ of aborting server startup.
 import os
 from argparse import Namespace
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, FastAPI, Request
 from starlette.datastructures import State
@@ -129,6 +129,17 @@ def _build_kv_transfer_info(vllm_config: "VllmConfig | None") -> KVTransferInfo 
     )
 
 
+def _ranks_served(parallel_cfg: Any) -> int | None:
+    """Data parallel ranks that this API server routes to, as vLLM's own
+    multiprocessing client counts them: with hybrid or external load balancing
+    a server has its local ranks only.
+    """
+    local_only = read_attr(parallel_cfg, "local_engines_only")
+    return read_attr(
+        parallel_cfg, "data_parallel_size_local" if local_only else "data_parallel_size"
+    )
+
+
 def _build_response(
     vllm_config: "VllmConfig | None", served_names: list[str]
 ) -> ServerConfigResponse:
@@ -168,6 +179,7 @@ def _build_response(
             pipeline_parallel_size=read_attr(parallel_cfg, "pipeline_parallel_size"),
             data_parallel_size=read_attr(parallel_cfg, "data_parallel_size"),
             data_parallel_rank=read_attr(parallel_cfg, "data_parallel_rank"),
+            data_parallel_ranks_served=_ranks_served(parallel_cfg),
         ),
         features=build_tolerant(
             FeaturesInfo,
