@@ -26,6 +26,7 @@ Operator supplied, config time values of how the server was launched. Nothing pr
   },
   "scheduler": {
     "max_num_seqs": 256,
+    "max_num_queued_reqs": 512,
     "max_num_batched_tokens": 8192,
     "enable_chunked_prefill": true,
     "policy": "fcfs"
@@ -54,6 +55,9 @@ Operator supplied, config time values of how the server was launched. Nothing pr
   }
 }
 ```
+
+> [!NOTE]
+> `max_num_seqs` applies to each data parallel rank. `max_num_queued_reqs` caps the waiting and running requests of all ranks that the API server routes to, and is `null` without a cap.
 
 > [!NOTE]
 > `kv_transfer` is `null` when no disaggregation/KV offloading connector is configured (`vllm_config.kv_transfer_config` is `None`). `nixl_side_channel_host`/`nixl_side_channel_port` are only populated when `kv_connector` is `"NixlConnector"`. They report the env derived *base* host/port (`VLLM_NIXL_SIDE_CHANNEL_HOST`/`VLLM_NIXL_SIDE_CHANNEL_PORT`). `NixlConnector` derives the actual per rank bound port as `base_port + rank_offset` inside the worker.

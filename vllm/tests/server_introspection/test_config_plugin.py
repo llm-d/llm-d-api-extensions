@@ -69,6 +69,7 @@ def _make_vllm_config(
     cache_dtype: str = "auto",
     enable_prefix_caching: bool = True,
     max_num_seqs: int = 128,
+    max_num_queued_reqs: int | None = None,
     max_num_batched_tokens: int = 2048,
     enable_chunked_prefill: bool = True,
     policy: str = "fcfs",
@@ -95,6 +96,7 @@ def _make_vllm_config(
 
     scheduler_cfg = SimpleNamespace()
     scheduler_cfg.max_num_seqs = max_num_seqs
+    scheduler_cfg.max_num_queued_reqs = max_num_queued_reqs
     scheduler_cfg.max_num_batched_tokens = max_num_batched_tokens
     scheduler_cfg.enable_chunked_prefill = enable_chunked_prefill
     scheduler_cfg.policy = policy
@@ -239,6 +241,13 @@ class TestBuildResponseSchedulerSection:
         cfg = _make_vllm_config(max_num_seqs=256)
         resp = _build_response(cfg, ["m"])
         assert resp.scheduler.max_num_seqs == 256
+
+    @pytest.mark.parametrize("limit", [None, 0, 512])
+    def test_max_num_queued_reqs(self, limit):
+        cfg = _make_vllm_config(max_num_queued_reqs=limit)
+        resp = _build_response(cfg, ["m"])
+        assert resp.scheduler.max_num_queued_reqs == limit
+        assert drift_events() == []
 
     def test_max_num_batched_tokens(self):
         cfg = _make_vllm_config(max_num_batched_tokens=4096)

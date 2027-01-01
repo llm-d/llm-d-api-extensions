@@ -37,6 +37,7 @@ def _server_config_response() -> ServerConfigResponse:
         ),
         scheduler=SchedulerInfo(
             max_num_seqs=64,
+            max_num_queued_reqs=128,
             max_num_batched_tokens=1024,
             enable_chunked_prefill=True,
             policy="fcfs",

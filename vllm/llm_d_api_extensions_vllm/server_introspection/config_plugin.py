@@ -157,6 +157,7 @@ def _build_response(
         scheduler=build_tolerant(
             SchedulerInfo,
             max_num_seqs=read_attr(scheduler_cfg, "max_num_seqs"),
+            max_num_queued_reqs=read_attr(scheduler_cfg, "max_num_queued_reqs"),
             max_num_batched_tokens=read_attr(scheduler_cfg, "max_num_batched_tokens"),
             enable_chunked_prefill=read_attr(scheduler_cfg, "enable_chunked_prefill"),
             policy=_str_or_none(read_attr(scheduler_cfg, "policy")),
